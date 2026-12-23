@@ -68,14 +68,16 @@ const Users = () => {
      */
 
     //Closing burger menu
-    const closeMenu = () => {
+    const closeMenu = (e) => {
+        if (e?.preventDefault) {
+            e.preventDefault();
+        }
         setAddActiveClass(false);
-        setTitle("");
 
         setTimeout(() => {
             setBurgerActive(false);
-            setUploadProgress(0);
-
+            setUserCreateForm(false);
+            setEditUserForm(false);
             document.body.classList.remove("fixed-body");
         }, 500);
     };
@@ -105,8 +107,12 @@ const Users = () => {
         setUserID("");
         setEditUserForm(false);
         setUserCreateForm(true);
-        setBurgerActive(true);
         document.body.classList.add("fixed-body");
+        if (burgerActive) {
+            setAddActiveClass(true);
+            return;
+        }
+        setBurgerActive(true);
     };
 
     const [isPasswordFocused, setIsPasswordFocused]           = useState(false);
@@ -378,8 +384,12 @@ const Users = () => {
         setUserID(user.id);
         setEditUserForm(true);
         setUserCreateForm(true);
-        setBurgerActive(true);
         document.body.classList.add("fixed-body");
+        if (burgerActive) {
+            setAddActiveClass(true);
+            return;
+        }
+        setBurgerActive(true);
     };
 
     /*

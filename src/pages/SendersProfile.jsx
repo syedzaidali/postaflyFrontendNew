@@ -72,6 +72,7 @@ const SendersProfile = () => {
     const [showMessageSuccess, setShowMessageSuccess] = useState(false);
     const [displayMessageSuccess, setDisplayMessageSuccess] = useState(false);
     const [messageText, setMessageText] = useState("");
+    const [formErrors, setFormErrors] = useState({});
     const [resendLoadingMap, setResendLoadingMap] = useState({})
     const [statusLoadingMap, setStatusLoadingMap] = useState({})
 
@@ -102,6 +103,9 @@ const SendersProfile = () => {
 
             setLogoPreview(null);
             setqrCodePreview(null);
+            setFormErrors({});
+            setDisplayMessageError(false);
+            setMessageText("");
 
             document.body.classList.remove("fixed-body");
         }, 500);
@@ -168,7 +172,57 @@ const SendersProfile = () => {
         reader.readAsDataURL(file);
     };
 
+    const collectValidationMessages = (errors) => {
+        if (!errors || typeof errors !== "object") {
+            return [];
+        }
+
+        return Object.values(errors).flatMap((value) => (
+            Array.isArray(value) ? value : [value]
+        )).filter(Boolean);
+    };
+
+    const showFormError = (payload) => {
+        const errors = (
+            payload?.errors
+            && typeof payload.errors === "object"
+            && !Array.isArray(payload.errors)
+        ) ? { ...payload.errors } : {};
+        const messages = collectValidationMessages(errors);
+        const extra = [];
+
+        if (typeof payload?.error === "string" && payload.error.trim()) {
+            extra.push(payload.error.trim());
+        } else if (payload?.error && typeof payload.error === "object") {
+            extra.push(...collectValidationMessages(payload.error));
+        }
+
+        if (!messages.length && !extra.length && payload?.message) {
+            extra.push(payload.message);
+        }
+
+        if (extra.length) {
+            errors._form = extra;
+        }
+
+        const listed = collectValidationMessages(errors);
+
+        setFormErrors(errors);
+        setDisplayMessageSuccess(false);
+        setDisplayMessageError(true);
+        setMessageText(listed.join(" ") || payload?.message || "Validation failed.");
+    };
+
+    const fieldError = (...names) => names.flatMap((name) => {
+        const value = formErrors[name];
+        if (!value) return [];
+        return Array.isArray(value) ? value : [value];
+    }).filter(Boolean).join(" ");
+
     const openCreateForm = () => {
+        setFormErrors({});
+        setDisplayMessageError(false);
+        setMessageText("");
         setCreateForm(true);
         setBurgerActive(true);
         document.body.classList.add("fixed-body");
@@ -332,6 +386,9 @@ const SendersProfile = () => {
     const handleProcessForm = async (e) => {
         e.preventDefault();
         setReqLoader(true);
+        setFormErrors({});
+        setDisplayMessageError(false);
+        setMessageText("");
     
         const isEdit = providerId !== "";
     
@@ -372,8 +429,17 @@ const SendersProfile = () => {
                     'Authorization': `Bearer ${token}`
                 },
             });
+
+            const result = response.data || {};
+
+            if (result.status === false) {
+                showFormError(result);
+                return;
+            }
     
             if (response.status) {
+                setFormErrors({});
+                setDisplayMessageError(false);
                 setDisplayMessageSuccess(true);
                 setMessageText(`Provider ${isEdit ? "updated" : "created"} successfully!`);
     
@@ -390,20 +456,20 @@ const SendersProfile = () => {
 
                 closeMenu();
             } else {
-                setDisplayMessageError(true);
-                setMessageText(response.message || "Failed to process provider.");
+                showFormError(result);
             }
         } catch (error) {
             console.error("Error:", error);
-            setDisplayMessageError(true);
-            setMessageText("An unexpected error occurred. Please try again.");
+            const payload = error.response?.data;
+            if (payload?.errors || payload?.message) {
+                showFormError(payload);
+            } else {
+                setFormErrors({});
+                setDisplayMessageError(true);
+                setMessageText("An unexpected error occurred. Please try again.");
+            }
         } finally {
             setReqLoader(false);
-            setTimeout(() => setShowMessageError(false), 4500);
-            setTimeout(() => {
-                setDisplayMessageError(false);
-                setMessageText("");
-            }, 8000);
         }
     };
     
@@ -639,6 +705,20 @@ const SendersProfile = () => {
                                 {createForm && (
                                     <>
                                         <h2 className="card-title mb-4">{editForm ? 'Edit ' : 'Create '} Sender Profile</h2>
+
+                                        {displayMessageError && (
+                                            <div className="alert alert-light-danger" role="alert">
+                                                {collectValidationMessages(formErrors).length > 0 ? (
+                                                    <ul className="mb-0 ps-3">
+                                                        {collectValidationMessages(formErrors).map((msg, index) => (
+                                                            <li key={`${msg}-${index}`}>{msg}</li>
+                                                        ))}
+                                                    </ul>
+                                                ) : (
+                                                    messageText || "Validation failed."
+                                                )}
+                                            </div>
+                                        )}
                                         
                                         <form method="POST" onSubmit={handleProcessForm}>
                                             <div className="app-form">
@@ -646,24 +726,26 @@ const SendersProfile = () => {
                                                     <div className="col-md-12 mb-3">
                                                         <label className="form-label" htmlFor="username">Company Name</label>
                                                         <input
-                                                            className="form-control"
+                                                            className={`form-control ${fieldError("title") ? "is-invalid" : ""}`}
                                                             name="name"
                                                             type="text"
                                                             value={formData.provider_name}
                                                             onChange={(e) => setFormData({ ...formData, provider_name: e.target.value })}
                                                         />
+                                                        {fieldError("title") && <div className="invalid-feedback">{fieldError("title")}</div>}
                                                     </div>
 
                                                     <div className="col-md-6">
                                                         <div className="mb-3">
                                                             <label className="form-label" htmlFor="username">Email</label>
                                                             <input
-                                                                className="form-control"
+                                                                className={`form-control ${fieldError("email") ? "is-invalid" : ""}`}
                                                                 name="email"
                                                                 type="text"
                                                                 value={formData.email}
                                                                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                                                             />
+                                                            {fieldError("email") && <div className="invalid-feedback">{fieldError("email")}</div>}
                                                         </div>
                                                     </div>
 
@@ -671,22 +753,26 @@ const SendersProfile = () => {
                                                         <div className="mb-3">
                                                             <label className="form-label" htmlFor="username">Phone</label>
                                                             <input
-                                                                className="form-control"
+                                                                className={`form-control ${fieldError("phone") ? "is-invalid" : ""}`}
                                                                 name="phone"
                                                                 type="text"
                                                                 value={formData.phone}
                                                                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                                                             />
+                                                            {fieldError("phone") && <div className="invalid-feedback">{fieldError("phone")}</div>}
                                                         </div>
                                                     </div>
 
                                                     <div className="col-md-6">
                                                         <div className="mb-3">
-                                                            <label className="form-label" htmlFor="username">Logo</label>
-                                                            <input className="form-control" name="logo" type="file"
+                                                            <label className="form-label" htmlFor="username">Logo {(!editForm || !logoPreview) && <span className="text-danger">*</span>}</label>
+                                                            <input className={`form-control ${fieldError("logo", "filename") ? "is-invalid" : ""}`} name="logo" type="file"
                                                                 accept=".jpg,.jpeg,.png,.webp"
                                                                 onChange={handleFileChange}
                                                             />
+                                                            {fieldError("logo", "filename") && (
+                                                                <div className="invalid-feedback d-block">{fieldError("logo", "filename")}</div>
+                                                            )}
                                                         </div>
                                                     </div>
 
@@ -706,12 +792,13 @@ const SendersProfile = () => {
                                                         <div className="mb-3">
                                                             <label className="form-label" htmlFor="username">Mailing Address 1</label>
                                                             <input
-                                                                className="form-control"
+                                                                className={`form-control ${fieldError("mail_address_1") ? "is-invalid" : ""}`}
                                                                 name="mailing_address_1"
                                                                 type="text"
                                                                 value={formData.mailing_address_1}
                                                                 onChange={(e) => setFormData({ ...formData, mailing_address_1: e.target.value })}
                                                             />
+                                                            {fieldError("mail_address_1") && <div className="invalid-feedback">{fieldError("mail_address_1")}</div>}
                                                         </div>
                                                     </div>
 
@@ -719,12 +806,13 @@ const SendersProfile = () => {
                                                         <div className="mb-3">
                                                             <label className="form-label" htmlFor="username">Mailing Address 2</label>
                                                             <input
-                                                                className="form-control"
+                                                                className={`form-control ${fieldError("mail_address_2") ? "is-invalid" : ""}`}
                                                                 name="mailing_address_2"
                                                                 type="text"
                                                                 value={formData.mailing_address_2}
                                                                 onChange={(e) => setFormData({ ...formData, mailing_address_2: e.target.value })}
                                                             />
+                                                            {fieldError("mail_address_2") && <div className="invalid-feedback">{fieldError("mail_address_2")}</div>}
                                                         </div>
                                                     </div>
 
@@ -732,12 +820,13 @@ const SendersProfile = () => {
                                                         <div className="mb-3">
                                                             <label className="form-label" htmlFor="username">Billing Address 1</label>
                                                             <input
-                                                                className="form-control"
+                                                                className={`form-control ${fieldError("billing_address_1") ? "is-invalid" : ""}`}
                                                                 name="billing_address_1"
                                                                 type="text"
                                                                 value={formData.billing_address_1}
                                                                 onChange={(e) => setFormData({ ...formData, billing_address_1: e.target.value })}
                                                             />
+                                                            {fieldError("billing_address_1") && <div className="invalid-feedback">{fieldError("billing_address_1")}</div>}
                                                         </div>
                                                     </div>
 
@@ -745,12 +834,13 @@ const SendersProfile = () => {
                                                         <div className="mb-3">
                                                             <label className="form-label" htmlFor="username">Billing Address 2</label>
                                                             <input
-                                                                className="form-control"
+                                                                className={`form-control ${fieldError("billing_address_2") ? "is-invalid" : ""}`}
                                                                 name="billing_address_2"
                                                                 type="text"
                                                                 value={formData.billing_address_2}
                                                                 onChange={(e) => setFormData({ ...formData, billing_address_2: e.target.value })}
                                                             />
+                                                            {fieldError("billing_address_2") && <div className="invalid-feedback">{fieldError("billing_address_2")}</div>}
                                                         </div>
                                                     </div>
 
@@ -758,22 +848,28 @@ const SendersProfile = () => {
                                                         <div className="mb-3">
                                                             <label className="form-label" htmlFor="username">Payment Url</label>
                                                             <input
-                                                                className="form-control"
+                                                                className={`form-control ${fieldError("payment_link", "payment_url") ? "is-invalid" : ""}`}
                                                                 name="payment_url"
                                                                 type="text"
                                                                 value={formData.payment_url}
                                                                 onChange={(e) => setFormData({ ...formData, payment_url: e.target.value })}
                                                             />
+                                                            {fieldError("payment_link", "payment_url") && (
+                                                                <div className="invalid-feedback">{fieldError("payment_link", "payment_url")}</div>
+                                                            )}
                                                         </div>
                                                     </div>
 
                                                     <div className="col-md-6">
                                                         <div className="mb-3">
                                                             <label className="form-label" htmlFor="username">Payment QR Code</label>
-                                                            <input className="form-control" name="qr_code" type="file"
+                                                            <input className={`form-control ${fieldError("qr_code") ? "is-invalid" : ""}`} name="qr_code" type="file"
                                                                 accept=".jpg,.jpeg,.png,.webp"
                                                                 onChange={handleFileChange}
                                                             />
+                                                            {fieldError("qr_code") && (
+                                                                <div className="invalid-feedback d-block">{fieldError("qr_code")}</div>
+                                                            )}
                                                         </div>
                                                     </div>
 
@@ -789,7 +885,7 @@ const SendersProfile = () => {
                                                     )}
                                                     </div>
 
-                                                    <div className="col-md-12 mt-3 mb-2">
+                                                    {/* <div className="col-md-12 mt-3 mb-2">
                                                         <h5 className="mb-1">FBR Digital Invoicing</h5>
                                                         <p className="text-muted small mb-0">
                                                             Pakistan sales tax invoice posting (sandbox first). Leave disabled for healthcare-only statements.
@@ -896,11 +992,25 @@ const SendersProfile = () => {
                                                                 {fbrTestLoading ? "Testing..." : "Test FBR Sandbox (SN001)"}
                                                             </button>
                                                         </div>
-                                                    )}
+                                                    )} */}
                                                 </div>
 
                                                 {providerId !== "" && (
                                                     <input type="hidden" name="id" value={providerId} />
+                                                )}
+
+                                                {displayMessageError && (
+                                                    <div className="alert alert-light-danger" role="alert">
+                                                        {collectValidationMessages(formErrors).length > 0 ? (
+                                                            <ul className="mb-0 ps-3">
+                                                                {collectValidationMessages(formErrors).map((msg, index) => (
+                                                                    <li key={`${msg}-${index}`}>{msg}</li>
+                                                                ))}
+                                                            </ul>
+                                                        ) : (
+                                                            messageText || "Validation failed."
+                                                        )}
+                                                    </div>
                                                 )}
 
                                                 <button type="submit" className="btn btn-primary b-r-22">

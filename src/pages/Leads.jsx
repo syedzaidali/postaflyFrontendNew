@@ -13,7 +13,8 @@ import {
     FastArrowLeft,
     Xmark,
     Edit,
-    Trash
+    Trash,
+    Mail
   } from '../utils/icons';
 
 const Leads = () => {
@@ -61,6 +62,38 @@ const Leads = () => {
     const [selectedLeads, setSelectedLeads] = useState([]);
     const [importStatus, setImportStatus] = useState('');
     const [isPolling, setIsPolling] = useState(false);
+    const [importSummary, setImportSummary] = useState({
+        total_rows: 0,
+        valid_count: 0,
+        invalid_count: 0,
+        valid_emails: [],
+        invalid_emails: [],
+    });
+
+    const emptyImportSummary = {
+        total_rows: 0,
+        valid_count: 0,
+        invalid_count: 0,
+        valid_emails: [],
+        invalid_emails: [],
+    };
+
+    const buildImportSummary = (data = {}) => {
+        const validEmails = Array.isArray(data.valid_emails)
+            ? data.valid_emails
+            : [];
+        const invalidEmails = Array.isArray(data.invalid_emails)
+            ? data.invalid_emails
+            : [];
+
+        return {
+            total_rows: data.total_rows ?? (validEmails.length + invalidEmails.length),
+            valid_count: data.valid_count ?? (typeof data.valid_emails === 'number' ? data.valid_emails : validEmails.length),
+            invalid_count: data.invalid_count ?? invalidEmails.length,
+            valid_emails: validEmails,
+            invalid_emails: invalidEmails,
+        };
+    };
 
     //Defining success and error mesages const stats
     const [showMessageError, setShowMessageError] = useState(false);
@@ -290,14 +323,14 @@ const Leads = () => {
 
                 if (res.status === 'completed') {
                     clearInterval(interval);
+                    setImportSummary(buildImportSummary(res));
                     setImportStatus('success');
-                    alert(`Import completed. ${res.imported_rows ?? 0} imported, ${res.failed_rows ?? 0} failed.`);
                     fetchLeads(1, searchQuery);
                     setIsPolling(false);
                 } else if (res.status === 'failed') {
                     clearInterval(interval);
                     setImportStatus('error');
-                    alert('Import failed. Please check your CSV and try again.');
+                    setImportSummary(emptyImportSummary);
                     setIsPolling(false);
                 }
             } catch (err) {
@@ -413,8 +446,8 @@ const Leads = () => {
                 setImportFormData({ group_id: '', import_csv: null });
 
                 if (data.import_status === 'completed') {
+                    setImportSummary(buildImportSummary(data));
                     setImportStatus('success');
-                    alert(`Import completed. ${data.imported_rows ?? 0} imported, ${data.failed_rows ?? 0} failed.`);
                     fetchLeads(1, searchQuery);
                 } else {
                     setImportStatus('processing');
@@ -422,6 +455,7 @@ const Leads = () => {
                 }
             } else {
                 setImportStatus('error');
+                setImportSummary(emptyImportSummary);
                 alert(response.data.message || 'Import failed.');
             }
         } catch (error) {
@@ -631,6 +665,14 @@ const Leads = () => {
                         <button type="button" onClick={() => navigate('/leads/groups')} className="btn btn-primary b-r-22">
                             <UserCircle /> Leads Group
                         </button>
+
+                        <button type="button" onClick={() => navigate('/leads/email-checker')} className="btn btn-primary b-r-22">
+                            <Mail /> Email Checker
+                        </button>
+
+                        <button type="button" onClick={() => navigate('/leads/unsubscribed')} className="btn btn-primary b-r-22">
+                            Unsubscribed
+                        </button>
                     </div>
                 </div>
             </div>
@@ -687,8 +729,86 @@ const Leads = () => {
                                 </div>
                             )}
                             {importStatus === 'success' && (
-                                <div className="alert alert-success mt-3 mb-0">
-                                    Leads imported successfully.
+                                <div className="mt-3 mb-3">
+                                    <div className={`alert ${importSummary.invalid_count > 0 ? 'alert-warning' : 'alert-success'} mb-3`}>
+                                        Import completed for {importSummary.total_rows} lead{importSummary.total_rows === 1 ? '' : 's'}:{' '}
+                                        <strong>{importSummary.valid_count} valid</strong> and{' '}
+                                        <strong>{importSummary.invalid_count} invalid</strong>.
+                                    </div>
+
+                                    <div className="row g-3">
+                                        <div className="col-md-6">
+                                            <div className="card h-100">
+                                                <div className="card-header py-2">
+                                                    <h6 className="mb-0 text-success">Valid Emails ({importSummary.valid_count})</h6>
+                                                </div>
+                                                <div className="card-body p-0">
+                                                    <div className="table-responsive" style={{ maxHeight: '280px', overflowY: 'auto' }}>
+                                                        <table className="table table-sm align-middle mb-0">
+                                                            <thead>
+                                                                <tr>
+                                                                    <th scope="col" style={{ width: '60px' }}>#</th>
+                                                                    <th scope="col">Email</th>
+                                                                    <th scope="col" style={{ width: '90px' }}>Status</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {importSummary.valid_emails.length > 0 ? (
+                                                                    importSummary.valid_emails.map((email, index) => (
+                                                                        <tr key={`valid-${email}-${index}`}>
+                                                                            <td>{index + 1}</td>
+                                                                            <td>{email}</td>
+                                                                            <td><span className="badge bg-success">Valid</span></td>
+                                                                        </tr>
+                                                                    ))
+                                                                ) : (
+                                                                    <tr>
+                                                                        <td colSpan="3" className="text-center text-muted py-3">No valid emails</td>
+                                                                    </tr>
+                                                                )}
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="col-md-6">
+                                            <div className="card h-100">
+                                                <div className="card-header py-2">
+                                                    <h6 className="mb-0 text-danger">Invalid Emails ({importSummary.invalid_count})</h6>
+                                                </div>
+                                                <div className="card-body p-0">
+                                                    <div className="table-responsive" style={{ maxHeight: '280px', overflowY: 'auto' }}>
+                                                        <table className="table table-sm align-middle mb-0">
+                                                            <thead>
+                                                                <tr>
+                                                                    <th scope="col" style={{ width: '60px' }}>#</th>
+                                                                    <th scope="col">Email</th>
+                                                                    <th scope="col" style={{ width: '90px' }}>Status</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {importSummary.invalid_emails.length > 0 ? (
+                                                                    importSummary.invalid_emails.map((email, index) => (
+                                                                        <tr key={`invalid-${email}-${index}`}>
+                                                                            <td>{index + 1}</td>
+                                                                            <td>{email}</td>
+                                                                            <td><span className="badge bg-danger">Invalid</span></td>
+                                                                        </tr>
+                                                                    ))
+                                                                ) : (
+                                                                    <tr>
+                                                                        <td colSpan="3" className="text-center text-muted py-3">No invalid emails</td>
+                                                                    </tr>
+                                                                )}
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             )}
                             {importStatus === 'error' && (

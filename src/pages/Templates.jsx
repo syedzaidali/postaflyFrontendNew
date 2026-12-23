@@ -457,6 +457,15 @@ const Templates = () => {
 
                 <div className="col-7">
                     <div className="d-flex justify-content-end gap-10">
+                        {templateType === 'marketing' && (
+                            <button
+                                type="button"
+                                onClick={() => navigate('/templates/marketing/builder')}
+                                className="btn btn-outline-primary b-r-22"
+                            >
+                                Open Visual Builder
+                            </button>
+                        )}
                         <button type="button" onClick={createTemplateFormDisplay} className="btn btn-primary b-r-22">
                             <LayoutLeft /> Create Template
                         </button>
@@ -538,8 +547,13 @@ const Templates = () => {
                                                     )}
                                                 </td>
                                                 <td>
-                                                    <div className="d-flex align-items-center">
+                                                    <div className="d-flex align-items-center gap-2 flex-wrap">
                                                         <p className="mb-0 f-w-500">{template.title || '—'}</p>
+                                                        {templateType === 'marketing' && (template.editor === 'postafly' || template.editor === 'unlayer') && (
+                                                            <span className="badge text-bg-info">
+                                                                {template.editor === 'unlayer' ? 'Legacy builder' : 'Builder'}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 </td>
                                                 <td className="f-w-500">{template.subject || '—'}</td>
@@ -549,9 +563,30 @@ const Templates = () => {
                                                     </span>
                                                 </td>
                                                 <td>
-                                                    <button type="button" onClick={() => handleTemplateEditForm(template)} className="btn btn-light-success icon-btn b-r-4">
-                                                        <Edit size={12} width={16} className="text-success" />
-                                                    </button>
+                                                    {templateType === 'marketing' && (template.editor === 'postafly' || template.editor === 'unlayer') ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => navigate(`/templates/marketing/builder/${template.id}`)}
+                                                            className="btn btn-light-primary icon-btn b-r-4"
+                                                            title="Edit in visual builder"
+                                                        >
+                                                            <Edit size={12} width={16} className="text-primary" />
+                                                        </button>
+                                                    ) : (
+                                                        <button type="button" onClick={() => handleTemplateEditForm(template)} className="btn btn-light-success icon-btn b-r-4">
+                                                            <Edit size={12} width={16} className="text-success" />
+                                                        </button>
+                                                    )}
+                                                    {templateType === 'marketing' && template.editor !== 'postafly' && template.editor !== 'unlayer' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => navigate(`/templates/marketing/builder/${template.id}`)}
+                                                            className="btn btn-light-info icon-btn b-r-4 mg-s-5"
+                                                            title="Open in visual builder (starts blank design; existing HTML remains until you save)"
+                                                        >
+                                                            <LayoutLeft size={12} width={16} />
+                                                        </button>
+                                                    )}
                                                     <button type="button" onClick={() => deleteLead(template.id)} className="btn btn-light-danger icon-btn b-r-4 mg-s-5">
                                                         <Trash size={12} width={16} />
                                                     </button>

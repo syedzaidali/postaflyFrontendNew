@@ -126,6 +126,7 @@ const TransactionalEmails = () => {
     const [displayMessageSuccess, setDisplayMessageSuccess] = useState(false);
     const [displayMessageError, setDisplayMessageError] = useState(false);
     const [showMessageError, setShowMessageError] = useState(false);
+    const [formErrors, setFormErrors] = useState({});
     
     const summernoteRef = useRef();
     
@@ -215,6 +216,9 @@ const TransactionalEmails = () => {
 
     //Creating new provider form inline
     const createNewProvider = (path) => {
+        setFormErrors({});
+        setDisplayMessageError(false);
+        setMessageText("");
         setCreateProviderForm(true);
 
         setShowCreateForm(false);
@@ -685,34 +689,78 @@ const TransactionalEmails = () => {
         } 
     };
 
+    const collectValidationMessages = (errors) => {
+        if (!errors || typeof errors !== "object") {
+            return [];
+        }
+
+        return Object.values(errors).flatMap((value) => (
+            Array.isArray(value) ? value : [value]
+        )).filter(Boolean);
+    };
+
+    const showFormError = (payload) => {
+        const errors = (
+            payload?.errors
+            && typeof payload.errors === "object"
+            && !Array.isArray(payload.errors)
+        ) ? { ...payload.errors } : {};
+        const messages = collectValidationMessages(errors);
+        const extra = [];
+
+        if (typeof payload?.error === "string" && payload.error.trim()) {
+            extra.push(payload.error.trim());
+        } else if (payload?.error && typeof payload.error === "object") {
+            extra.push(...collectValidationMessages(payload.error));
+        }
+
+        if (!messages.length && !extra.length && payload?.message) {
+            extra.push(payload.message);
+        }
+
+        if (extra.length) {
+            errors._form = extra;
+        }
+
+        const listed = collectValidationMessages(errors);
+
+        setFormErrors(errors);
+        setDisplayMessageSuccess(false);
+        setDisplayMessageError(true);
+        setMessageText(listed.join(" ") || payload?.message || "Validation failed.");
+    };
+
+    const fieldError = (...names) => names.flatMap((name) => {
+        const value = formErrors[name];
+        if (!value) return [];
+        return Array.isArray(value) ? value : [value];
+    }).filter(Boolean).join(" ");
+
     //Create Provider 
-    const handleProcessProviderForm= async () => {
+    const handleProcessProviderForm = async (e) => {
         e.preventDefault();
         setReqLoader(true);
-    
-        const isEdit = providerId !== "";
+        setFormErrors({});
+        setDisplayMessageError(false);
+        setMessageText("");
     
         try {
             const formDataToSend = new FormData();
-            formDataToSend.append("title", formData.provider_name);
-            formDataToSend.append("email", formData.email || "");
-            formDataToSend.append("phone", formData.phone || "");
-            formDataToSend.append("mail_address_1", formData.mailing_address_1 || "");
-            formDataToSend.append("mail_address_2", formData.mailing_address_2 || "");
-            formDataToSend.append("billing_address_1", formData.billing_address_1 || "");
-            formDataToSend.append("billing_address_2", formData.billing_address_2 || "");
-            formDataToSend.append("payment_url", formData.payment_url || "");
+            formDataToSend.append("title", providerFormData.provider_name || "");
+            formDataToSend.append("email", providerFormData.email || "");
+            formDataToSend.append("phone", providerFormData.phone || "");
+            formDataToSend.append("mail_address_1", providerFormData.mailing_address_1 || "");
+            formDataToSend.append("mail_address_2", providerFormData.mailing_address_2 || "");
+            formDataToSend.append("billing_address_1", providerFormData.billing_address_1 || "");
+            formDataToSend.append("billing_address_2", providerFormData.billing_address_2 || "");
+            formDataToSend.append("payment_url", providerFormData.payment_url || "");
     
-            if (providerId) {
-                formDataToSend.append("id", providerId);
+            if (providerFormData.logo) {
+                formDataToSend.append("logo", providerFormData.logo);
             }
     
-            if (formData.logo) {
-                formDataToSend.append("logo", formData.logo);
-            }
-    
-            if (formData.qr_code) {
-                formDataToSend.append("qr_code", formData.qr_code);
+            if (providerFormData.qr_code) {
+                formDataToSend.append("qr_code", providerFormData.qr_code);
             }
     
             const response = await axios.post(apiRoutes.createProvider, formDataToSend, {
@@ -721,8 +769,17 @@ const TransactionalEmails = () => {
                     'Authorization': `Bearer ${token}`
                 },
             });
+
+            const result = response.data || {};
+
+            if (result.status === false) {
+                showFormError(result);
+                return;
+            }
     
             if (response.status) {
+                setFormErrors({});
+                setDisplayMessageError(false);
                 setDisplayMessageSuccess(true);
     
                 // Reset form
@@ -751,19 +808,19 @@ const TransactionalEmails = () => {
                 }
                 await fetchProviders();
             } else {
-                setDisplayMessageError(true);
-                setMessageText(response.message || "Failed to process provider.");
+                showFormError(result);
             }
         } catch (error) {
-            setDisplayMessageError(true);
-            setMessageText("An unexpected error occurred. Please try again.")
+            const payload = error.response?.data;
+            if (payload?.errors || payload?.message) {
+                showFormError(payload);
+            } else {
+                setFormErrors({});
+                setDisplayMessageError(true);
+                setMessageText("An unexpected error occurred. Please try again.");
+            }
         } finally {
             setReqLoader(false);
-            setTimeout(() => setShowMessageError(false), 4500);
-            setTimeout(() => {
-                setDisplayMessageError(false);
-                setMessageText("");
-            }, 8000);
         }
     }
 
@@ -1901,6 +1958,20 @@ const TransactionalEmails = () => {
                                             </a>
                                         </h2>
 
+                                        {displayMessageError && (
+                                            <div className="alert alert-light-danger" role="alert">
+                                                {collectValidationMessages(formErrors).length > 0 ? (
+                                                    <ul className="mb-0 ps-3">
+                                                        {collectValidationMessages(formErrors).map((msg, index) => (
+                                                            <li key={`${msg}-${index}`}>{msg}</li>
+                                                        ))}
+                                                    </ul>
+                                                ) : (
+                                                    messageText || "Validation failed."
+                                                )}
+                                            </div>
+                                        )}
+
                                         <form method="POST" onSubmit={handleProcessProviderForm}>
                                             <div className="app-form">
                                                 <div className="row">
@@ -1943,11 +2014,14 @@ const TransactionalEmails = () => {
 
                                                     <div className="col-md-6">
                                                         <div className="mb-3">
-                                                            <label className="form-label" htmlFor="username">Logo</label>
-                                                            <input className="form-control" name="logo" type="file"
+                                                            <label className="form-label" htmlFor="username">Logo <span className="text-danger">*</span></label>
+                                                            <input className={`form-control ${fieldError("logo", "filename") ? "is-invalid" : ""}`} name="logo" type="file"
                                                                 accept=".jpg,.jpeg,.png,.webp"
                                                                 onChange={handleFileChange}
                                                             />
+                                                            {fieldError("logo", "filename") && (
+                                                                <div className="invalid-feedback d-block">{fieldError("logo", "filename")}</div>
+                                                            )}
                                                         </div>
                                                     </div>
 
@@ -2050,6 +2124,20 @@ const TransactionalEmails = () => {
                                                     )}
                                                     </div>
                                                 </div>
+
+                                                {displayMessageError && (
+                                                    <div className="alert alert-light-danger" role="alert">
+                                                        {collectValidationMessages(formErrors).length > 0 ? (
+                                                            <ul className="mb-0 ps-3">
+                                                                {collectValidationMessages(formErrors).map((msg, index) => (
+                                                                    <li key={`submit-${msg}-${index}`}>{msg}</li>
+                                                                ))}
+                                                            </ul>
+                                                        ) : (
+                                                            messageText || "Validation failed."
+                                                        )}
+                                                    </div>
+                                                )}
 
                                                 <button type="submit" className="btn btn-primary b-r-22">
                                                     Create New

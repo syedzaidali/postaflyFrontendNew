@@ -1,0 +1,189 @@
+.pf-eb {
+  --pf-eb-border: #e5e7eb;
+  --pf-eb-accent: #2563eb;
+  --pf-eb-muted: #6b7280;
+  --pf-eb-bg: #f8fafc;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 300px;
+  gap: 0;
+  min-height: 70vh;
+  border: 1px solid var(--pf-eb-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.pf-eb-sidebar,
+.pf-eb-props {
+  background: #fff;
+  border-right: 1px solid var(--pf-eb-border);
+  overflow: auto;
+  max-height: 78vh;
+}
+
+.pf-eb-props {
+  border-right: 0;
+  border-left: 1px solid var(--pf-eb-border);
+}
+
+.pf-eb-sidebar h6,
+.pf-eb-props h6 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--pf-eb-muted);
+  margin: 12px 12px 8px;
+}
+
+.pf-eb-block-btn {
+  display: flex;
+  width: calc(100% - 16px);
+  margin: 0 8px 6px;
+  padding: 10px 12px;
+  border: 1px dashed var(--pf-eb-border);
+  border-radius: 8px;
+  background: #fff;
+  text-align: left;
+  cursor: grab;
+  font-size: 13px;
+}
+
+.pf-eb-block-btn:hover {
+  border-color: var(--pf-eb-accent);
+  color: var(--pf-eb-accent);
+}
+
+.pf-eb-canvas-wrap {
+  background: var(--pf-eb-bg);
+  overflow: auto;
+  max-height: 78vh;
+  padding: 20px 12px 40px;
+}
+
+.pf-eb-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--pf-eb-border);
+  background: #fff;
+}
+
+.pf-eb-canvas {
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  min-height: 420px;
+  transition: width 0.2s ease;
+}
+
+.pf-eb-canvas.is-mobile {
+  width: 375px !important;
+}
+
+.pf-eb-row {
+  position: relative;
+  outline: 1px solid transparent;
+}
+
+.pf-eb-row.is-selected {
+  outline: 1px dashed var(--pf-eb-accent);
+}
+
+.pf-eb-block {
+  position: relative;
+  cursor: pointer;
+  outline: 1px solid transparent;
+  min-height: 24px;
+}
+
+.pf-eb-block.is-selected {
+  outline: 2px solid var(--pf-eb-accent);
+  z-index: 2;
+}
+
+.pf-eb-block.is-dragging {
+  opacity: 0.45;
+}
+
+.pf-eb-drop-line {
+  height: 3px;
+  background: var(--pf-eb-accent);
+  border-radius: 2px;
+  margin: 2px 8px;
+}
+
+.pf-eb-empty {
+  padding: 64px 24px;
+  text-align: center;
+  color: var(--pf-eb-muted);
+  border: 2px dashed var(--pf-eb-border);
+  margin: 24px;
+  border-radius: 12px;
+}
+
+.pf-eb-block-actions {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: none;
+  gap: 4px;
+  z-index: 3;
+}
+
+.pf-eb-block.is-selected .pf-eb-block-actions {
+  display: flex;
+}
+
+.pf-eb-block-actions button {
+  border: 0;
+  background: #111827;
+  color: #fff;
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
+.pf-eb-field {
+  margin: 0 12px 10px;
+}
+
+.pf-eb-field label {
+  display: block;
+  font-size: 12px;
+  color: var(--pf-eb-muted);
+  margin-bottom: 4px;
+}
+
+.pf-eb-field input,
+.pf-eb-field select,
+.pf-eb-field textarea {
+  width: 100%;
+  border: 1px solid var(--pf-eb-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.pf-eb-legacy {
+  margin: 16px;
+  padding: 16px;
+  border-radius: 8px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+  font-size: 14px;
+}
+
+@media (max-width: 1100px) {
+  .pf-eb {
+    grid-template-columns: 1fr;
+  }
+  .pf-eb-sidebar,
+  .pf-eb-props {
+    max-height: none;
+  }
+}

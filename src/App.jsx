@@ -8,14 +8,18 @@ import NProgress from 'nprogress';
 import 'nprogress/nprogress.css';
 import ProtectedRoute from "./utils/ProtectedRoute";
 import TemplatesRoute from "./utils/TemplatesRoute";
+import MarketingTemplateBuilder from "./pages/MarketingTemplateBuilder";
 import { ADMIN_ROUTE_PREFIX } from "./constants/DomainRoutes";
 import Notfound from "./pages/NotFound";
 import LoginPage from "./pages/LoginPage";
 import Signup from "./pages/Signup";
 import OtpVerification from "./pages/OtpVerification";
+import Unsubscribe from "./pages/Unsubscribe";
 import Dashboard from "./pages/Dashboard";
 import Leads from "./pages/Leads";
 import Leadgroups from "./pages/Leadgroups";
+import LeadEmailChecker from "./pages/LeadEmailChecker";
+import UnsubscribedEmails from "./pages/UnsubscribedEmails";
 import Campaigns from "./pages/Campaigns";
 import SendersProfile from "./pages/SendersProfile";
 import TransactionalEmails from "./pages/TransactionalEmails";
@@ -78,6 +82,7 @@ function App() {
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<Signup />} />
                 <Route path="/verify-otp" element={<OtpVerification />} />
+                <Route path="/unsubscribe" element={<Unsubscribe />} />
                   
                 <>
                         {/* Managers / Admins Routes */}
@@ -102,6 +107,38 @@ function App() {
                                 element={<Leadgroups />}
                                 allowedRoles={['admin', 'manager']}
                                 requiredPermissions={['leads.view']}
+                            />
+                        } />
+
+                        <Route path="/leads/email-checker" element={
+                            <ProtectedRoute
+                                element={<LeadEmailChecker />}
+                                allowedRoles={['admin', 'manager']}
+                                requiredPermissions={['leads.view']}
+                            />
+                        } />
+
+                        <Route path="/leads/unsubscribed" element={
+                            <ProtectedRoute
+                                element={<UnsubscribedEmails />}
+                                allowedRoles={['admin', 'manager']}
+                                requiredPermissions={['leads.view']}
+                            />
+                        } />
+
+                        {/* Marketing builder routes must stay more specific than /templates/:type */}
+                        <Route path="/templates/marketing/builder" element={
+                            <ProtectedRoute
+                                element={<MarketingTemplateBuilder />}
+                                allowedRoles={['admin', 'manager']}
+                                requiredPermissions={['marketing_email_templates.view']}
+                            />
+                        } />
+                        <Route path="/templates/marketing/builder/:id" element={
+                            <ProtectedRoute
+                                element={<MarketingTemplateBuilder />}
+                                allowedRoles={['admin', 'manager']}
+                                requiredPermissions={['marketing_email_templates.view']}
                             />
                         } />
 
@@ -364,6 +401,15 @@ function App() {
                                     allowedRoles={["super_admin"]} 
                                 />
                             } 
+                        />
+
+                        <Route
+                            path={`${ADMIN_ROUTE_PREFIX}/senders`} element={
+                                <ProtectedRoute
+                                    element={<SendersProfile />}
+                                    allowedRoles={["super_admin"]}
+                                />
+                            }
                         />
 
                         <Route 

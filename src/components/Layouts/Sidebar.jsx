@@ -45,7 +45,6 @@ const Sidebar = ({ isSemiNav, appLogoUrl }) => {
         isAdmin
             ? (isTransactionalAccount || isManager)
             : (
-                canView('providers') ||
                 canView('transaction_email') ||
                 canView('transaction_email_templates') ||
                 canView('invoice_themes') ||
@@ -143,6 +142,13 @@ const Sidebar = ({ isSemiNav, appLogoUrl }) => {
                             </li>
 
                             <li className="no-sub">
+                                <a href={`${ADMIN_ROUTE_PREFIX}/senders`}>
+                                    <HospitalCircle />
+                                    Sender Profile
+                                </a>
+                            </li>
+
+                            <li className="no-sub">
                                 <a href={`${ADMIN_ROUTE_PREFIX}/system-users`}>
                                     <UserCircle />
                                     Users
@@ -223,15 +229,6 @@ const Sidebar = ({ isSemiNav, appLogoUrl }) => {
                                     <li className="menu-title">
                                         <span>Transactional</span>
                                     </li>
-
-                                    {canView('providers') && (
-                                        <li className="no-sub">
-                                            <a href="/senders">
-                                                <HospitalCircle />
-                                                Sender Profile
-                                            </a>
-                                        </li>
-                                    )}
 
                                     {canView('transaction_email_templates') && (
                                         <li>

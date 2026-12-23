@@ -659,6 +659,7 @@ const Campaigns = () => {
                                                                 {(templates || []).map((template) => (
                                                                     <option key={template.id} value={template.id}>
                                                                         {template.title}
+                                                                        {template.editor === 'postafly' || template.editor === 'unlayer' ? ' (Builder)' : ''}
                                                                     </option>
                                                                 ))}
                                                             </select>
