@@ -2,33 +2,22 @@ import React, { useState, useEffect, useRef } from "react";
 import apiRoutes from '../routes/api/apiRoutes';
 import NProgress from 'nprogress';
 import 'nprogress/nprogress.css';
-import {
-    Facebook,
-    Google
-  } from '../utils/icons';
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { goToAdminHome } from "../constants/DomainRoutes";
 import { getTenantHomePath } from "../utils/roleBasedAccess";
+import { apiRequest, getErrorMessage } from "../api/http";
+import { loadSession, logoutSession, redirectAfterLogin } from "../api/session";
 
 const OtpVerification = () => {
     const [otp, setOtp] = useState(["", "", "", "", "", ""]);
     const [error, setError] = useState("");
-    const [settingsData, setSettingsData] = useState([]);
-    const [logoUrl, setLogoUrl]    = useState("/images/image-preview.png");
-    const [faviconUrl,setFaviconUrl]    = useState("/images/image-preview.png");
+    const [logoUrl]    = useState("/images/logo-postafly.png");
     const inputsRef = useRef([]);
     const navigate = useNavigate();
-    const location = useLocation();
-    const queryParams = new URLSearchParams(location.search);
-    let token   = queryParams.get("token");
-    let isLogin = 0; 
+    const mfaToken = localStorage.getItem("mfa_token");
+    const signupEmail = localStorage.getItem("temp_user_email");
+    const isTwoFactor = !!mfaToken;
 
-    if (!token) {
-        token   = localStorage.getItem("access_token");
-        isLogin = 1; 
-    }
-
-    //Defining sucess and error mesages const stats
     const [displayMessageError, setDisplayMessageError] = useState(false);
     const [displayMessageSuccess, setDisplayMessageSuccess] = useState(false);
     const [messageText, setMessageText] = useState("");
@@ -57,31 +46,6 @@ const OtpVerification = () => {
         }
     };
 
-    const getAllSettingsData = async () => {
-        try {
-            const headers = {
-                "Content-Type": "application/json",
-            };
-
-            const response = await fetch(`${apiRoutes.getAppSettings}`, {
-                method: "GET",
-                headers: headers
-            });
-
-            const result = await response.json();
-
-            if (result.status) {
-                setLogoUrl(result.data.site_logo);
-            } 
-        } catch (error) {
-            console.error("Failed to fetch campaigns:", error);
-        }
-    }
-
-    useEffect(() => {
-        getAllSettingsData();
-    }, []);
-
     const handleSubmit = async (e) => {
         e.preventDefault();
         setBtnLoader(true);
@@ -89,6 +53,7 @@ const OtpVerification = () => {
         const enteredOtp = otp.join("");
         if (enteredOtp.length !== 6) {
             setError("Please enter the complete 6-digit OTP.");
+            setBtnLoader(false);
             return;
         }
 
@@ -96,41 +61,40 @@ const OtpVerification = () => {
         setError("");
 
         try {
-            const response = await fetch(apiRoutes.verifyOtp, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                },
-                body: JSON.stringify({ otp: enteredOtp, token, is_login: isLogin }),
-            });
-
-            const data = await response.json();
-          
-            if (!response.ok) {
-                setError(data.message || "OTP verification failed.");
-            } else {
-                if(isLogin == 1) {
-                    localStorage.setItem('auth_token', data.data.access_token);
-                    localStorage.setItem('user_role', data.data.role);
-                    localStorage.setItem('user_permissions', JSON.stringify(data.data.permissions ?? {}));
-                    localStorage.setItem('name', data.data.name);
-                    localStorage.setItem('email', data.data.email);
-                    localStorage.setItem('username', data.data.username);
-                    localStorage.setItem('account', data.data.account);
-
-                    if (data.data.role === 'super_admin') {
-                        goToAdminHome(navigate);
-                    } else {
-                        navigate(getTenantHomePath());
-                    }
-                } else {
-                    navigate("/dashboard");
+            if (isTwoFactor) {
+                await apiRequest(apiRoutes.login2fa, {
+                    method: "POST",
+                    body: { mfaToken, code: enteredOtp },
+                });
+                localStorage.removeItem("mfa_token");
+                localStorage.removeItem("temp_user_email");
+                const me = await loadSession();
+                if (!me) {
+                    setError("The code was accepted, but the session could not be loaded.");
+                    return;
                 }
+                if (me.role === 'DISTRIBUTOR_ADMIN') {
+                    await logoutSession();
+                    setError("Distributor accounts are not available in this app yet.");
+                    return;
+                }
+                redirectAfterLogin(navigate, goToAdminHome, getTenantHomePath);
+                return;
             }
+
+            if (!signupEmail) {
+                setError("Missing email address. Please register or sign in again.");
+                return;
+            }
+
+            await apiRequest(apiRoutes.verifyOtp, {
+                method: "POST",
+                body: { email: signupEmail, code: enteredOtp },
+            });
+            localStorage.removeItem("temp_user_email");
+            navigate("/login");
         } catch (err) {
-            console.error(err);
-            setError("Something went wrong. Try again.");
+            setError(getErrorMessage(err, "OTP verification failed."));
         } finally {
             NProgress.done();
             setBtnLoader(false);
@@ -139,46 +103,33 @@ const OtpVerification = () => {
 
     const handleResend = async (e) => {
         e.preventDefault();
-        setBtnLoader(true);
+        if (isTwoFactor) return;
 
+        if (!signupEmail) {
+            setDisplayMessageError(true);
+            setMessageText("Missing email address. Please register or sign in again.");
+            return;
+        }
+
+        setBtnLoader(true);
         NProgress.start();
 
         try {
-            const response = await fetch(apiRoutes.resendOtp, {
+            await apiRequest(apiRoutes.resendOtp, {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                },
-                body: JSON.stringify({ email: localStorage.getItem('temp_user_email') }),
+                body: { email: signupEmail },
             });
 
-            const data = await response.json();
+            setDisplayMessageSuccess(true);
+            setMessageText("If this address can receive a code, a new email has been sent.");
 
-            if (data.success == true) {
-                setDisplayMessageSuccess(true);
-
-                setMessageText(data.message || "Otp sent please check your email.");
-
-                setTimeout(() => {
-                    setDisplayMessageSuccess(false);
-                    setMessageText('');
-                }, 8000);
-            } else {
-                setDisplayMessageError(true);
-
-                setMessageText(data.message || "Otp Failed to send. Please try again.");
-
-                setTimeout(() => {
-                    setDisplayMessageError(false);
-                    setMessageText('');
-                }, 8000);
-            }
+            setTimeout(() => {
+                setDisplayMessageSuccess(false);
+                setMessageText('');
+            }, 8000);
         } catch (err) {
-            console.error(err);
             setDisplayMessageError(true);
-
-            setMessageText("Otp Failed to send. Please try again.");
+            setMessageText(getErrorMessage(err, "Otp Failed to send. Please try again."));
 
             setTimeout(() => {
                 setDisplayMessageError(false);
@@ -200,7 +151,7 @@ const OtpVerification = () => {
                 <div className="col-12 p-0 ">
                     <div className="login-form-container">
                         <div className="mb-4">
-                            <a className="logo d-inline-block" href="index.html">
+                            <a className="logo d-inline-block" href="/login">
                                 <img alt="#" src={logoUrl} width="250" />
                             </a>
                         </div>
@@ -209,8 +160,8 @@ const OtpVerification = () => {
                                 <div className="row">
                                     <div className="col-12">
                                         <div className="mb-5 text-center">
-                                            <h2 className="text-primary-dark">Verify OTP</h2>
-                                            <p>Enter the 5 digit code sent to the registered email Id</p>
+                                            <h2 className="text-primary-dark">{isTwoFactor ? "Two-step verification" : "Verify OTP"}</h2>
+                                            <p>{isTwoFactor ? "Enter the 6-digit authenticator code" : "Enter the 6-digit code sent to the registered email"}</p>
                                         </div>
                                     </div>
 
@@ -226,6 +177,14 @@ const OtpVerification = () => {
                                         <div className="col-12">
                                             <div className="alert alert-light-danger" role="alert">
                                                 {messageText}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {error && (
+                                        <div className="col-12">
+                                            <div className="alert alert-light-danger" role="alert">
+                                                {error}
                                             </div>
                                         </div>
                                     )}
@@ -249,6 +208,7 @@ const OtpVerification = () => {
                                             ))}
                                         </div>
                                     </div>
+                                    {!isTwoFactor && (
                                     <div className="col-12">
                                         <p>
                                             Did not recieve a code 
@@ -263,6 +223,7 @@ const OtpVerification = () => {
                                             Resend!</a>
                                         </p>
                                     </div>
+                                    )}
                                     <div className="col-12">
                                         <div className="mb-3">
                                             <button className="btn btn-light-primary w-100" type="submit">

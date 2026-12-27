@@ -1,11 +1,13 @@
+import { useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { getAdminDashboardPath } from "../constants/DomainRoutes";
 import { getTenantHomePath, hasPermission } from "./roleBasedAccess";
+import { getCachedRole, loadSession } from "../api/session";
 
 const ProtectedRoute = ({ element, allowedRoles, requiredPermissions }) => {
-    const isAuthenticated = localStorage.getItem("auth_token") !== null;
-    const userRole = localStorage.getItem("user_role");
     const { pathname } = useLocation();
+    const [status, setStatus] = useState("loading");
+    const [userRole, setUserRole] = useState(getCachedRole());
     const isAdminArea = pathname.startsWith("/admin");
 
     const roleRedirects = {
@@ -14,7 +16,37 @@ const ProtectedRoute = ({ element, allowedRoles, requiredPermissions }) => {
         manager: getTenantHomePath(),
     };
 
-    if (!isAuthenticated) {
+    useEffect(() => {
+        let cancelled = false;
+
+        loadSession()
+            .then((me) => {
+                if (cancelled) return;
+                if (!me) {
+                    setStatus("guest");
+                    return;
+                }
+                setUserRole(getCachedRole());
+                setStatus("ready");
+            })
+            .catch(() => {
+                if (!cancelled) setStatus("guest");
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [pathname]);
+
+    if (status === "loading") {
+        return null;
+    }
+
+    if (status !== "ready") {
+        return <Navigate to="/" replace />;
+    }
+
+    if (userRole === "distributor_admin") {
         return <Navigate to="/" replace />;
     }
 

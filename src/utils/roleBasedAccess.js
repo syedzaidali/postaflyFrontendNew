@@ -1,6 +1,9 @@
 export const getUserRole = () => localStorage.getItem("user_role");
 
-export const isTenantAdmin = () => getUserRole() === "admin";
+export const isTenantAdmin = () => {
+    const role = getUserRole();
+    return role === "admin" || role === "OWNER";
+};
 
 export const getUserPermissions = () => {
     try {

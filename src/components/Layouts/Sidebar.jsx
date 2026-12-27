@@ -28,8 +28,8 @@ const Sidebar = ({ isSemiNav, appLogoUrl }) => {
     const canView = (module) => moduleAllowed(module, 'view');
     const canCreate = (module) => moduleAllowed(module, 'create');
 
-    const isTransactionalAccount = accountType === "transaction_email";
-    const isMarketingAccount = accountType === "email_marketing";
+    const isTransactionalAccount = accountType === "transaction_email" || accountType === "both";
+    const isMarketingAccount = accountType === "email_marketing" || accountType === "both";
 
     // Show by permission (not only account type). Account type still unlocks full sections for tenant admins.
     const showMarketingSection =

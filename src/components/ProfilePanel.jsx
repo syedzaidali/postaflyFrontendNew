@@ -1,6 +1,6 @@
 import React from 'react';
-import apiRoutes from '../routes/api/apiRoutes';
 import { useNavigate } from "react-router-dom";
+import { logoutSession } from "../api/session";
 import {
     UserLove,
     Settings,
@@ -34,46 +34,13 @@ const ProfilePanel = () => {
     const initials = getInitials(name);
     const bgColor  = getColorFromName(name);
 
-    const getFirstName = () => {
-        const fullName = (localStorage.getItem('name') || '').trim();
-        if (!fullName) return '';
-        const parts = fullName.split(/\s+/);
-        return parts.length > 0 ? parts[0] : '';
-    };
-
-    const firstName = getFirstName();
-
-    const clearSession = () => {
-        localStorage.removeItem('auth_token');
-        localStorage.removeItem('user_role');
-        localStorage.removeItem('user_permissions');
-        localStorage.removeItem('name');
-        localStorage.removeItem('email');
-        localStorage.removeItem('username');
-        localStorage.removeItem('account');
-        navigate('/');
-    };
-
     const handleLogout = async () => {
-        const token = localStorage.getItem('auth_token');
-
-        if (!token) {
-            clearSession();
-            return;
-        }
-
         try {
-            await fetch(apiRoutes.logout, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${token}`,
-                },
-            });
+            await logoutSession();
         } catch (error) {
             console.error("Error logging out:", error);
         } finally {
-            clearSession();
+            navigate('/');
         }
     };
 

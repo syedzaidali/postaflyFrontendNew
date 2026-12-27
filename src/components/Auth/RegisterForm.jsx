@@ -2,6 +2,9 @@ import React, { useState, useEffect } from "react";
 import ReCAPTCHA from "react-google-recaptcha";
 import apiRoutes from '../../routes/api/apiRoutes';
 import { goToAdminHome } from "../../constants/DomainRoutes";
+import { apiRequest, getErrorMessage } from "../../api/http";
+import { getTenantHomePath } from "../../utils/roleBasedAccess";
+import { loadSession, logoutSession, persistSession, redirectAfterLogin } from "../../api/session";
 import NProgress from 'nprogress';
 import 'nprogress/nprogress.css';
 import {
@@ -16,15 +19,17 @@ import { useNavigate } from "react-router-dom";
 
 const RegisterForm = () => {
     const [name, setName]                       = useState("");
-    const [username, setUsername]               = useState("");
     const [email, setEmail]                     = useState("");
     const [accountType, setAccountType]         = useState("");
-    const [invoiceOption, setInvoiceOption]     = useState("");
     const [password, setPassword]               = useState("");
     const [passwordConfirm, setPasswordConfirm] = useState("");
+    const [recaptchaEnabled, setRecaptchaEnabled] = useState(false);
+    const [recaptchaSiteKey, setRecaptchaSiteKey] = useState("");
+    const [recaptchaToken, setRecaptchaToken] = useState("");
+    const [minPasswordLength, setMinPasswordLength] = useState(12);
 
-    const [error, setError]       = useState("");   
-    const [success, setSuccess]   = useState("");   
+    const [error, setError]       = useState("");
+    const [success, setSuccess]   = useState("");
     const [isLoader, setIsLoader] = useState(false);
 
     const navigate = useNavigate();
@@ -35,7 +40,7 @@ const RegisterForm = () => {
     
     const checkPasswordRules = (password) => {
         return {
-            length: password.length >= 8,
+            length: password.length >= minPasswordLength,
             uppercase: /[A-Z]/.test(password),
             lowercase: /[a-z]/.test(password),
             number: /[0-9]/.test(password),
@@ -66,7 +71,7 @@ const RegisterForm = () => {
 
         return (
             <div className="p-4 border rounded mt-2 bg-light-subtle">
-            {renderRule("Minimum 8 characters", rules.length)}
+            {renderRule(`Minimum ${minPasswordLength} characters`, rules.length)}
             {renderRule("At least one uppercase letter", rules.uppercase)}
             {renderRule("At least one lowercase letter", rules.lowercase)}
             {renderRule("At least one number", rules.number)}
@@ -98,28 +103,43 @@ const RegisterForm = () => {
 
         return (
             name.trim() !== "" &&
-            username.trim() !== "" &&
             email.trim() !== "" &&
             accountType !== "" &&
             password !== "" &&
             passwordConfirm !== "" &&
             passwordValid &&
-            passwordsMatch &&
-            (accountType !== "transaction_email" || invoiceOption !== "")
+            passwordsMatch
         );
     };
 
     useEffect(() => {
-        const token    = localStorage.getItem('auth_token'); 
-        const userRole = localStorage.getItem("user_role");
+        let cancelled = false;
+        loadSession()
+            .then(async (me) => {
+                if (cancelled || !me) return;
+                persistSession(me);
+                if (me.role === 'DISTRIBUTOR_ADMIN') {
+                    await logoutSession();
+                    return;
+                }
+                redirectAfterLogin(navigate, goToAdminHome, getTenantHomePath);
+            })
+            .catch(() => {});
 
-        if (token) {
-            if (userRole === 'super_admin') {
-                goToAdminHome(navigate);
-            } else {
-                navigate('/dashboard');
-            }
-        }
+        apiRequest(apiRoutes.publicPlatformSettings)
+            .then((settings) => {
+                if (cancelled || !settings) return;
+                setRecaptchaEnabled(!!settings.recaptchaEnabled && !!settings.recaptchaSiteKey);
+                setRecaptchaSiteKey(settings.recaptchaSiteKey || "");
+                if (settings.minPasswordLength) {
+                    setMinPasswordLength(Math.max(12, Number(settings.minPasswordLength) || 12));
+                }
+            })
+            .catch(() => {});
+
+        return () => {
+            cancelled = true;
+        };
     }, [navigate]);
 
     const handleRegister = async (e) => {
@@ -128,56 +148,38 @@ const RegisterForm = () => {
         setError(null);
         NProgress.start();
 
-        const recaptchaToken = grecaptcha.getResponse();
-        if (!recaptchaToken) {
+        if (recaptchaEnabled && !recaptchaToken) {
             setError("Please complete the reCAPTCHA.");
             setIsLoader(false);
             NProgress.done();
             return;
         }
 
-        const headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        };
-
         const body = {
-            name,
-            username,
+            fullName: name,
             email,
             password,
-            password_confirmation: passwordConfirm,
-            account_type: accountType,
-            invoice_option: accountType === "transaction_email" ? invoiceOption : null,
-            "recaptcha_token": recaptchaToken,
+            accountType,
+            ...(recaptchaEnabled ? { recaptchaToken } : {}),
         };
 
         try {
-            const response = await fetch(apiRoutes.register, {
+            const data = await apiRequest(apiRoutes.register, {
                 method: "POST",
-                headers,
-                body: JSON.stringify(body),
+                body,
             });
 
-            const data = await response.json();
-
-            if (!response.ok) {
-                if (response.status === 422 && data.errors) {
-                    const messages = Object.values(data.errors).flat().join(" ");
-                    setError(messages || "Validation failed.");
-                } else {
-                    setError(data.message || "Registration failed. Please try again.");
-                }
-            } else {
-                setSuccess(data.message);
-                navigate(`/verify-otp?token=${data.token}`);
-            }
+            localStorage.setItem('temp_user_email', data?.email || email);
+            setSuccess("Check your email for a confirmation code.");
+            navigate('/verify-otp');
         } catch (error) {
-            setError("Something went wrong. Please try again.");
+            setError(getErrorMessage(error, "Registration failed. Please try again."));
         } finally {
             setIsLoader(false);
             NProgress.done();
-            grecaptcha.reset();
+            if (recaptchaEnabled && window.grecaptcha) {
+                window.grecaptcha.reset();
+            }
         }
     };
 
@@ -213,6 +215,22 @@ const RegisterForm = () => {
                                     </div>
                                 </div>
 
+                                {success && (
+                                    <div className="col-12">
+                                        <div className="alert alert-light-success" role="alert">
+                                            {success}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {error && (
+                                    <div className="col-12">
+                                        <div className="alert alert-light-danger" role="alert">
+                                            {error}
+                                        </div>
+                                    </div>
+                                )}
+
                                 <div className="col-12">
                                     <div className="mb-3 text-left">
                                         <label className="mb-1">Full Name</label>
@@ -223,20 +241,6 @@ const RegisterForm = () => {
                                             onChange={(e) => setName(e.target.value)}
                                             required
                                             placeholder="Enter Your Name"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="col-12">
-                                    <div className="mb-3 text-left">
-                                        <label className="mb-1">Username</label>
-                                        <input 
-                                            type="text" 
-                                            className="form-control"
-                                            value={username}
-                                            onChange={(e) => setUsername(e.target.value)}
-                                            required
-                                            placeholder="Enter Your Username"
                                         />
                                     </div>
                                 </div>
@@ -283,62 +287,22 @@ const RegisterForm = () => {
                                                 <span className="radiomark light-primary mr-2"></span>
                                                 <span className="text-secondary"> Email Marketing</span>
                                             </label>
+                                            <label className="check-box">
+                                                <input 
+                                                    type="radio" 
+                                                    name="account_type"
+                                                    value="both"
+                                                    checked={accountType === "both"}
+                                                    onChange={(e) => setAccountType(e.target.value)}
+                                                    required
+                                                />{" "}
+                                                <span className="radiomark light-primary mr-2"></span>
+                                                <span className="text-secondary"> Both</span>
+                                            </label>
                                         </div>
                                     </div>
                                 </div>
 
-                                {accountType === "transaction_email" && (
-                                <div className="col-12">
-                                    <div className="mb-3 text-left">
-                                        <label className="mb-1">Invoice Management</label>
-                                        <div className="row">
-                                            <div className="card shadow-none col-6">
-                                                <div className="card-body custom-selection b-1-light rounded">
-                                                    <div className="position-relative">
-                                                        <label className="check-box">
-                                                            <input 
-                                                                type="radio" 
-                                                                name="invoice_option"
-                                                                value="multiple"
-                                                                checked={invoiceOption === "multiple"}
-                                                                onChange={(e) => setInvoiceOption(e.target.value)}
-                                                                required
-                                                            />{" "}
-                                                            <span className="radiomark outline-secondary position-absolute"></span>
-                                                            <span className="ms-4 fs-10">Create multiple invoices</span>
-                                                        </label>
-                                                    </div>
-                                                    <div>
-                                                        <p className="text-muted f-s-12">Separate invoices for multiple invoice numbers with the same customer.</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div className="card shadow-none col-6">
-                                                <div className="card-body custom-selection b-1-light rounded">
-                                                    <div className="position-relative">
-                                                        <label className="check-box">
-                                                            <input 
-                                                                type="radio" 
-                                                                name="invoice_option"
-                                                                value="merge"
-                                                                checked={invoiceOption === "merge"}
-                                                                onChange={(e) => setInvoiceOption(e.target.value)}
-                                                                required
-                                                            />{" "}
-                                                            <span className="radiomark outline-secondary position-absolute"></span>
-                                                            <span className="ms-4 fs-10">Create Single invoices</span>
-                                                        </label>
-                                                    </div>
-                                                    <div>
-                                                        <p className="text-muted f-s-12">Single invoices for multiple invoice numbers with the same customer. This will Merge all invoices into a single PDF</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                )}
 
                                 <div className="col-12">
                                     <div className="mb-3 text-left">
@@ -409,17 +373,16 @@ const RegisterForm = () => {
                                     </div>
                                 </div>
 
+                                {recaptchaEnabled && (
                                 <div className="col-12">
                                     <div className="mb-3 d-flex justify-content-center">
                                         <ReCAPTCHA
-                                            sitekey="6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"
-                                            onChange={(value) => {
-                                                console.log("Captcha value:", value);
-                                                // You can store this in form state
-                                            }}
+                                            sitekey={recaptchaSiteKey}
+                                            onChange={(value) => setRecaptchaToken(value || "")}
                                             />
                                     </div>
                                 </div>
+                                )}
 
                                 <div className="col-12">
                                     <div className="mb-3">

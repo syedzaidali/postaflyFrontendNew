@@ -1,30 +1,28 @@
 import React, { useState, useEffect } from "react";
+import ReCAPTCHA from "react-google-recaptcha";
 import apiRoutes from '../../routes/api/apiRoutes';
 import { goToAdminHome } from "../../constants/DomainRoutes";
 import { getTenantHomePath } from "../../utils/roleBasedAccess";
+import { apiRequest, getErrorMessage } from "../../api/http";
+import { loadSession, logoutSession, persistSession, redirectAfterLogin } from "../../api/session";
 import NProgress from 'nprogress';
 import 'nprogress/nprogress.css';
-import {
-    Facebook,
-    Google
-  } from '../../utils/icons';
 import { useNavigate } from "react-router-dom";
 
 const Login = () => {
-    const [login, setLogin]       = useState("");
     const [email, setEmail]       = useState("");
     const [password, setPassword] = useState("");
-    const [error, setError]       = useState("");   
     const navigate                = useNavigate();
+    const [recaptchaEnabled, setRecaptchaEnabled] = useState(false);
+    const [recaptchaSiteKey, setRecaptchaSiteKey] = useState("");
+    const [recaptchaToken, setRecaptchaToken] = useState("");
 
-    //Defining sucess and error mesages const stats
     const [displayMessageError, setDisplayMessageError] = useState(false);
     const [displayMessageSuccess, setDisplayMessageSuccess] = useState(false);
     const [messageText, setMessageText] = useState("");
 
     const [btnLoader, setBtnLoader] = useState(false);
 
-    //Initializing Error  / Success Messages
     useEffect(() => {
         if (displayMessageError) {
             const timer = setTimeout(() => {
@@ -48,115 +46,99 @@ const Login = () => {
     }, [displayMessageError, displayMessageSuccess]);
 
     useEffect(() => {
-        const token    = localStorage.getItem('auth_token'); 
-        const userRole = localStorage.getItem("user_role");
+        let cancelled = false;
 
-        if (token) {
-            if (userRole === 'super_admin') {
-                goToAdminHome(navigate);
-            } else {
-                navigate(getTenantHomePath());
-            }
-        }
+        loadSession()
+            .then(async (me) => {
+                if (cancelled || !me) return;
+                persistSession(me);
+                if (me.role === 'DISTRIBUTOR_ADMIN') {
+                    await logoutSession();
+                    if (!cancelled) showError("Distributor accounts are not available in this app yet.");
+                    return;
+                }
+                redirectAfterLogin(navigate, goToAdminHome, getTenantHomePath);
+            })
+            .catch(() => {});
+
+        apiRequest(apiRoutes.publicPlatformSettings)
+            .then((settings) => {
+                if (cancelled || !settings) return;
+                setRecaptchaEnabled(!!settings.recaptchaEnabled && !!settings.recaptchaSiteKey);
+                setRecaptchaSiteKey(settings.recaptchaSiteKey || "");
+            })
+            .catch(() => {});
+
+        return () => {
+            cancelled = true;
+        };
     }, [navigate]);
 
+    const showError = (message) => {
+        setDisplayMessageError(true);
+        setMessageText(message);
+        setTimeout(() => {
+            setDisplayMessageError(false);
+            setMessageText('');
+        }, 8000);
+    };
     
     const handleLogin = async (e) => {
         e.preventDefault();
         setBtnLoader(true);
-
         NProgress.start();
 
-        const headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        };
+        if (recaptchaEnabled && !recaptchaToken) {
+            showError("Please complete the reCAPTCHA.");
+            setBtnLoader(false);
+            NProgress.done();
+            return;
+        }
 
         const body = {
-            login,
+            email,
             password,
+            ...(recaptchaEnabled ? { recaptchaToken } : {}),
         };
 
         try {
-            const response = await fetch(apiRoutes.login, {
+            const data = await apiRequest(apiRoutes.login, {
                 method: "POST",
-                headers,
-                body: JSON.stringify(body),
+                body,
             });
 
-            const data = await response.json();
-
-            console.log(JSON.stringify(data));
-
-            if (!response.ok) {
-                if (response.status === 401) {
-                    setDisplayMessageError(true);
-                    setMessageText("Invalid credentials. Please check your email and password.");
-
-                    setTimeout(() => {
-                        setDisplayMessageError(false);
-                        setMessageText('');
-                    }, 8000);
-                } else {
-                    setDisplayMessageError(true);
-
-                    setMessageText(data.message || "Login failed. Please try again.");
-
-                    setTimeout(() => {
-                        setDisplayMessageError(false);
-                        setMessageText('');
-                    }, 8000);
-                }
-            } else {
-                console.log(JSON.stringify(data));
-
-                if (data.data.needs_2fa) {
-                    localStorage.setItem('temp_user_email', data.data.email);
-                    localStorage.setItem('access_token', data.data.token);
-
-                    navigate('/verify-otp');
-                } else {
-                    localStorage.setItem('auth_token', data.data.access_token);
-                    localStorage.setItem('user_role', data.data.role);
-                    localStorage.setItem('user_permissions', JSON.stringify(data.data.permissions ?? {}));
-                    localStorage.setItem('name', data.data.name);
-                    localStorage.setItem('email', data.data.email);
-                    localStorage.setItem('username', data.data.username);
-                    localStorage.setItem('account', data.data.account);
-
-                    if (data.data.role === 'super_admin') {
-                        goToAdminHome(navigate);
-                    } else {
-                        navigate(getTenantHomePath());
-                    }
-                }
+            if (data?.mfaRequired) {
+                localStorage.setItem('temp_user_email', email);
+                localStorage.setItem('mfa_token', data.mfaToken);
+                navigate('/verify-otp');
+                return;
             }
-        } catch (error) {
-            setDisplayMessageError(true);
-            console.log(JSON.stringify(error));
-            setMessageText("Something went wrong. Please try again.");
 
-            setTimeout(() => {
-                setDisplayMessageError(false);
-                setMessageText('');
-            }, 8000);
+            const me = await loadSession();
+            if (!me) {
+                showError("Signed in, but the session could not be loaded. Please try again.");
+                return;
+            }
+
+            if (me.role === 'DISTRIBUTOR_ADMIN') {
+                await logoutSession();
+                showError("Distributor accounts are not available in this app yet.");
+                return;
+            }
+
+            redirectAfterLogin(navigate, goToAdminHome, getTenantHomePath);
+        } catch (err) {
+            if (err.error === 'email_not_verified') {
+                localStorage.setItem('temp_user_email', email);
+                navigate('/verify-otp');
+                return;
+            }
+            showError(getErrorMessage(err, "Login failed. Please try again."));
         } finally {
-            NProgress.done(); // End progress regardless of result
+            NProgress.done();
             setBtnLoader(false);
         }
     };
-
-    const handleForgotPasswordDisplay = () => {
-        showPasswordForm(true);
-    }
-
-    const handlePasswordRecovery = async (e) => {
-
-    }
-
-    const backToLogin = () => {
-        showPasswordForm(false);
-    }
 
     useEffect(() => {
         document.body.classList.add("sign-in-bg");
@@ -208,13 +190,13 @@ const Login = () => {
 
                                 <div className="col-12">
                                     <div className="mb-3 text-left">
-                                        <label htmlFor="username" className="mb-1">Username</label>
+                                        <label htmlFor="email" className="mb-1">Email</label>
                                         <input 
-                                            type="text" className="form-control" 
-                                            value={login}
-                                            onChange={(e) => setLogin(e.target.value)}
+                                            type="email" className="form-control" 
+                                            value={email}
+                                            onChange={(e) => setEmail(e.target.value)}
                                             required
-                                            id="username" placeholder="Enter Your Username" 
+                                            id="email" placeholder="Enter Your Email" 
                                         />
                                     </div>
                                 </div>
@@ -231,6 +213,17 @@ const Login = () => {
                                         placeholder="Enter Your Password" />
                                     </div>
                                 </div>
+
+                                {recaptchaEnabled && (
+                                    <div className="col-12">
+                                        <div className="mb-3 d-flex justify-content-center">
+                                            <ReCAPTCHA
+                                                sitekey={recaptchaSiteKey}
+                                                onChange={(value) => setRecaptchaToken(value || "")}
+                                            />
+                                        </div>
+                                    </div>
+                                )}
 
                                 <div className="col-12">
                                     <div className="mb-3">
@@ -257,22 +250,6 @@ const Login = () => {
                                         </a>
                                     </div>
                                 </div>
-
-                                {/*
-                                <div className="app-divider-v justify-content-center">
-                                    <p>Or sign in with</p>
-                                </div>
-
-                                <div className="col-12">
-                                    <div className="text-center">
-                                        <button className="btn btn-light-facebook icon-btn b-r-22 m-1">
-                                            <Facebook size={16} />
-                                        </button>
-                                        <button className="btn btn-light-gmail icon-btn b-r-22 m-1">
-                                            <Google size={16} />
-                                        </button>
-                                    </div>
-                                </div> */}
                             </div>
                         </form>
                     </div>
